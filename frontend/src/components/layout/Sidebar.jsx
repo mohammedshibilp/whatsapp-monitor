@@ -5,7 +5,7 @@ import {
   MessageSquare,
   Settings,
   LogOut,
-  X, LayoutDashboard } from 'lucide-react';
+  X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 export default function Sidebar({ isOpen, onClose }) {
@@ -19,7 +19,6 @@ export default function Sidebar({ isOpen, onClose }) {
   };
 
   const navItems = [
-    { name: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
     { name: 'Salespersons', to: '/salespersons', icon: Users },
     { name: 'Conversations', to: '/conversations', icon: MessageSquare },
     { name: 'Settings', to: '/settings', icon: Settings },

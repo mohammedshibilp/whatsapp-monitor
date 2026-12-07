@@ -148,12 +148,6 @@ export function AuthProvider({ children }) {
     [clearSession, confirmAdministrator]
   );
 
-  /** Sends a reset email. The response is the same whether or not the address exists. */
-  const requestPasswordReset = useCallback(async (email) => {
-    if (!supabase) throw new Error('Sign-in is not configured for this deployment.');
-    await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/login` });
-  }, []);
-
   /** Completes a reset started from the emailed link, then ends that session so the admin signs in normally. */
   const completePasswordReset = useCallback(async (newPassword) => {
     if (!supabase) throw new Error('Sign-in is not configured for this deployment.');
@@ -195,11 +189,10 @@ export function AuthProvider({ children }) {
       recoveryMode,
       login,
       logout,
-      requestPasswordReset,
       completePasswordReset,
       changePassword,
     }),
-    [user, token, loading, recoveryMode, login, logout, requestPasswordReset, completePasswordReset, changePassword]
+    [user, token, loading, recoveryMode, login, logout, completePasswordReset, changePassword]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

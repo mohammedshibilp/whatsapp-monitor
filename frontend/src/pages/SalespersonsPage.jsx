@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Users,
   Plus,
-  Search,
   RefreshCw,
   Phone,
   Mail,
@@ -272,57 +271,6 @@ export default function SalespersonsPage() {
             <Plus className="w-4 h-4" />
             <span>Add Salesperson</span>
           </button>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="bg-white rounded-xl border border-gray-200/80 p-3.5 sm:p-4 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, phone (+), or email..."
-            className="w-full pl-10 pr-12 py-2.5 rounded-lg border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#075E54] focus:border-[#075E54] bg-gray-50/50 hover:bg-white transition-all min-h-[44px]"
-          />
-          {search && (
-            <button
-              onClick={() => setSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-400 hover:text-gray-600 min-h-[36px] min-w-[36px] flex items-center justify-center"
-            >
-              Clear
-            </button>
-          )}
-        </div>
-
-        {/* Filter Dropdowns */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {/* Connection Status Filter */}
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2.5 text-xs rounded-lg border border-gray-200 bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#075E54] min-h-[44px] cursor-pointer"
-          >
-            <option value="all">All Connection States</option>
-            <option value="Not Connected">Not Connected</option>
-            <option value="Waiting for QR Scan">Waiting for QR Scan</option>
-            <option value="Connected">Connected</option>
-            <option value="Disconnected">Disconnected</option>
-            <option value="Error">Error</option>
-          </select>
-
-          {/* Active / Inactive Filter */}
-          <select
-            value={activeFilter}
-            onChange={(e) => setActiveFilter(e.target.value)}
-            className="px-3 py-2.5 text-xs rounded-lg border border-gray-200 bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#075E54] min-h-[44px] cursor-pointer"
-          >
-            <option value="all">All Monitoring States</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
-          </select>
         </div>
       </div>
 

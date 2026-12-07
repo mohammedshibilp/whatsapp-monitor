@@ -6,7 +6,6 @@ import ProtectedRoute from './components/common/ProtectedRoute';
 
 const DashboardLayout = lazy(() => import('./components/layout/DashboardLayout'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
-const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const SalespersonsPage = lazy(() => import('./pages/SalespersonsPage'));
 const ConversationsPage = lazy(() => import('./pages/ConversationsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -37,8 +36,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             >
-              <Route index element={<Navigate to="/dashboard" replace />} />
-              <Route path="dashboard" element={<DashboardPage />} />
+              <Route index element={<Navigate to="/salespersons" replace />} />
               <Route path="salespersons" element={<SalespersonsPage />} />
               <Route path="customers" element={<Navigate to="/conversations" replace />} />
               <Route path="conversations" element={<ConversationsPage />} />

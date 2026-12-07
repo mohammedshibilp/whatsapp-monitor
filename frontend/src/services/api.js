@@ -177,10 +177,6 @@ export const authAPI = {
   },
 };
 
-export const dashboardAPI = {
-  getOverview: async (config = {}) => dedupGet('/dashboard/overview', config),
-};
-
 export const salespersonsAPI = {
   getAll: async (params = {}, config = {}) => dedupGet('/salespersons', { params, ...config }),
   getById: async (id, config = {}) => dedupGet(`/salespersons/${id}`, config),

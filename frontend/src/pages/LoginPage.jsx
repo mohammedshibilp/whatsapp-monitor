@@ -4,7 +4,6 @@ import { useAuth } from '../context/AuthContext';
 import { supabaseConfigured } from '../services/supabaseClient';
 import {
   Lock,
-  Mail,
   User,
   Eye,
   EyeOff,
@@ -19,10 +18,9 @@ const buttonClass =
   'w-full mt-2 py-3 px-4 rounded-lg bg-[#075E54] hover:bg-[#128C7E] active:scale-98 text-white text-sm font-semibold shadow-md shadow-emerald-950/10 flex items-center justify-center gap-2 transition-all disabled:opacity-70 disabled:cursor-not-allowed cursor-pointer min-h-[44px]';
 
 export default function LoginPage() {
-  // 'signin' | 'forgot' | 'reset' (reset is also entered automatically from an emailed recovery link)
+  // 'signin' | 'reset' (reset is entered from an emailed recovery link)
   const [mode, setMode] = useState('signin');
   const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -30,7 +28,7 @@ export default function LoginPage() {
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const { login, isAuthenticated, recoveryMode, requestPasswordReset, completePasswordReset } = useAuth();
+  const { login, isAuthenticated, recoveryMode, completePasswordReset } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -93,25 +91,6 @@ export default function LoginPage() {
     }
   };
 
-  const handleForgot = async (e) => {
-    e.preventDefault();
-    setError('');
-    setNotice('');
-    if (!email.trim()) {
-      setError('Enter the email address for your administrator account.');
-      return;
-    }
-    try {
-      setSubmitting(true);
-      await requestPasswordReset(email.trim());
-    } catch {
-      // Same response whether or not the address exists
-    } finally {
-      setSubmitting(false);
-    }
-    setNotice('If this address belongs to an administrator, a reset link has been sent.');
-  };
-
   const handleReset = async (e) => {
     e.preventDefault();
     setError('');
@@ -134,7 +113,7 @@ export default function LoginPage() {
   };
 
   const heading =
-    mode === 'forgot' ? 'Reset your password' : mode === 'reset' ? 'Set a new password' : null;
+    mode === 'reset' ? 'Set a new password' : null;
 
   return (
     <div className="min-h-screen flex flex-col justify-center items-center bg-[#F0F2F5] px-3.5 sm:px-6 py-6 sm:py-12">
@@ -239,48 +218,6 @@ export default function LoginPage() {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => switchMode('forgot')}
-              className="w-full text-xs font-semibold text-[#075E54] hover:underline cursor-pointer min-h-[44px]"
-            >
-              Forgot password?
-            </button>
-          </form>
-        )}
-
-        {mode === 'forgot' && (
-          <form onSubmit={handleForgot} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
-                Admin Email
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-                  <Mail className="w-4 h-4" />
-                </div>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  autoComplete="email"
-                  className={inputClass}
-                  disabled={submitting}
-                  autoFocus
-                />
-              </div>
-            </div>
-            <button type="submit" disabled={submitting} className={buttonClass}>
-              <span>{submitting ? 'Sending...' : 'Send reset link'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode('signin')}
-              className="w-full text-xs font-semibold text-[#075E54] hover:underline cursor-pointer min-h-[44px]"
-            >
-              Back to sign in
-            </button>
           </form>
         )}
 
