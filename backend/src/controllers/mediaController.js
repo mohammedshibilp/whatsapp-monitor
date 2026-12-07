@@ -2,6 +2,8 @@ const fs = require('fs');
 const MediaService = require('../services/media/mediaService');
 const MediaModel = require('../models/mediaModel');
 const { createMediaTicket } = require('../middleware/authMiddleware');
+const { getMediaStorageProvider } = require('../services/media/mediaStorageProvider');
+const AudioTranscodeService = require('../services/media/audioTranscodeService');
 
 /**
  * RFC 7233 single byte range. Returns { start, end } (inclusive), 'unsatisfiable' for a valid-looking range
@@ -98,6 +100,11 @@ class MediaController {
         });
       }
 
+      // Browser-compatible voice-note variant (AAC/M4A). The original object is never changed.
+      if (req.query.variant === 'aac' && AudioTranscodeService.needsTranscode(media.record.mime_type)) {
+        return MediaController._redirectAacVariant(req, res, media);
+      }
+
       // Object storage (R2): already authorized by the ticket/header middleware. Redirect to a short-lived signed URL;
       // the browser sends its Range header to R2 directly, so audio and video seeking keeps working.
       if (media.provider === 'r2') {
@@ -153,6 +160,42 @@ class MediaController {
     }
   }
 }
+
+/**
+ * Redirects to a signed URL of the AAC/M4A variant, creating it once if needed. Errors are reported with
+ * codes the frontend uses to decide between retrying and showing the audio as unavailable.
+ */
+MediaController._redirectAacVariant = async function redirectAacVariant(req, res, media) {
+  const mediaId = media.record.id;
+  if (media.provider !== 'r2') {
+    return res.status(415).json({ success: false, code: 'AUDIO_VARIANT_UNSUPPORTED', message: 'Audio variant is not available for this attachment.' });
+  }
+  try {
+    const key = await AudioTranscodeService.ensureAacVariant({
+      mediaId,
+      storage: getMediaStorageProvider(),
+      storageKey: media.storageKey,
+    });
+    const baseName = String(media.record.file_name || 'voice').replace(/\.[^.]*$/, '') || 'voice';
+    const signedUrl = await MediaService.signedUrlForKey(key, { contentType: 'audio/mp4', fileName: `${baseName}.m4a` });
+    console.log(`[AUDIT] Media AAC variant issued: ${mediaId} by admin [${req.user?.id || 'authorized'}]`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.redirect(302, signedUrl);
+  } catch (err) {
+    if (err.code === 'TRANSCODE_BUSY') {
+      res.setHeader('Retry-After', '5');
+      return res.status(503).json({ success: false, code: 'AUDIO_TRANSCODE_BUSY', message: 'Audio conversion is busy. Try again shortly.' });
+    }
+    if (err.code === 'TRANSCODE_UNAVAILABLE') {
+      return res.status(503).json({ success: false, code: 'AUDIO_TRANSCODE_UNAVAILABLE', message: 'Audio conversion is not available on this server.' });
+    }
+    if (err.code === 'TRANSCODE_FAILED') {
+      return res.status(422).json({ success: false, code: 'AUDIO_TRANSCODE_FAILED', message: 'This voice note could not be converted.' });
+    }
+    console.warn(`[MediaController] AAC variant error for ${mediaId} (code=${err.code || 'error'})`);
+    return res.status(503).json({ success: false, code: 'AUDIO_TRANSCODE_UNAVAILABLE', message: 'Audio conversion is temporarily unavailable.' });
+  }
+};
 
 MediaController.parseByteRange = parseByteRange;
 

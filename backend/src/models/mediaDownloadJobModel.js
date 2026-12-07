@@ -1,4 +1,7 @@
 const db = require('../config/db');
+
+// A failed job is re-queued on reconnect at most this many times; after that it stays failed (no endless retries).
+const MAX_RECOVERY_REQUEUES = 3;
 const config = require('../config/env');
 const sessionCrypto = require('../services/whatsapp/sessionCrypto');
 
@@ -158,6 +161,37 @@ class MediaDownloadJobModel {
   /**
    * Load pending/recoverable media jobs for a connected salesperson session on restart/reconnect.
    */
+  /**
+   * Re-queue failed (non-expired) download jobs for an account so a reconnect retries them. Only the job state is
+   * reset; the encrypted metadata is kept. Retried uploads reuse the deterministic object key (media/<mediaId>),
+   * so a retry overwrites the same R2 object instead of creating a duplicate.
+   * @returns {Promise<number>} jobs re-queued
+   */
+  static async requeueFailedForSalesperson(salespersonId, { limit = 250 } = {}) {
+    const res = await db.query(
+      `UPDATE media_download_jobs
+       SET status = 'pending',
+           attempt_count = 0,
+           recovery_attempts = recovery_attempts + 1,
+           next_retry_at = NULL,
+           worker_owner = NULL,
+           lease_expires_at = NULL
+       WHERE id IN (
+         SELECT id FROM media_download_jobs
+         WHERE salesperson_id = $1
+           AND status = 'failed'
+           AND recovery_attempts < $3
+           AND encrypted_download_meta IS NOT NULL
+           AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+         ORDER BY created_at ASC
+         LIMIT $2
+       )
+       RETURNING media_id;`,
+      [salespersonId, limit, MAX_RECOVERY_REQUEUES]
+    );
+    return res.rows.length;
+  }
+
   static async listRecoverableForSalesperson(salespersonId, { accountEpoch = null, limit = 250 } = {}) {
     await this.reconcileExpiredLeasesAndTtl();
     const params = [salespersonId, limit];

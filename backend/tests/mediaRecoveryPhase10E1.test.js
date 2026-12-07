@@ -39,6 +39,7 @@ function stub() {
   };
   MediaDownloadJobModel.decryptDownloadMeta = (meta) => ({ key: { id: meta } });
   MediaDownloadJobModel.markFailedOrExpiredByMediaId = async () => {};
+  MediaDownloadJobModel.requeueFailedForSalesperson = async () => 0; // offline: no real query
   mediaDownloadQueue.enqueue = (job) => {
     enqueued.push(job);
     return { accepted: true };

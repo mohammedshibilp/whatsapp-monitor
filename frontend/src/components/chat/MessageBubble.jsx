@@ -34,15 +34,27 @@ import { mediaAPI } from '../../services/api';
 // Display-only guard: a participant "name" made of digits is a phone/LID, never shown as a name
 const PHONE_LIKE_NAME_RE = /^\+?[\d\s()().-]{6,}$/;
 
+/** False only when the browser reports it cannot play this MIME type (for example Ogg/Opus on some iOS versions). */
+function canPlayAudioType(mimeType) {
+  try {
+    const probe = document.createElement('audio');
+    return probe.canPlayType(mimeType || 'audio/mpeg') !== '';
+  } catch {
+    return true;
+  }
+}
+
 function MessageBubble({ message, repName, customerName, isGroup = false, onOpenMedia }) {
   const isOutgoing = message.direction === 'outgoing';
   const participantName =
     message.participant_name && !PHONE_LIKE_NAME_RE.test(message.participant_name) ? message.participant_name : null;
   const type = (message.message_type || 'text').toLowerCase();
   const hasMedia = Boolean(message.media_id);
-  const needsInlineMedia = hasMedia && ['image', 'video', 'audio'].includes(type);
+  const needsInlineMedia = hasMedia && ['image', 'sticker', 'video', 'audio'].includes(type);
   // Server-derived state (media_state): available | pending | failed | unavailable. Live SSE updates use media_status.
   const mediaState = message.media_state || null;
+  // Browsers that cannot play the stored format (Ogg/Opus on iOS Safari) get the server-made AAC/M4A copy
+  const needsAacVariant = type === 'audio' && !canPlayAudioType(message.media_mime_type);
   const isMediaPending =
     (mediaState === 'pending' || Boolean(message.media_file_path?.startsWith('pending_'))) &&
     message.media_status !== 'ready';
@@ -107,7 +119,7 @@ function MessageBubble({ message, repName, customerName, isGroup = false, onOpen
       .getTicket(message.media_id)
       .then((res) => {
         if (isSubscribed && res?.ticket) {
-          setMediaUrl(mediaAPI.getUrl(message.media_id, res.ticket));
+          setMediaUrl(mediaAPI.getUrl(message.media_id, res.ticket, needsAacVariant ? 'aac' : null));
         } else if (isSubscribed) {
           recordMediaFailure(message.media_id);
           setMediaError(true);
@@ -123,7 +135,7 @@ function MessageBubble({ message, repName, customerName, isGroup = false, onOpen
     return () => {
       isSubscribed = false;
     };
-  }, [needsInlineMedia, message.media_id, message.media_status, isVisible, isMediaPending, isMediaFailed]);
+  }, [needsInlineMedia, message.media_id, message.media_status, isVisible, isMediaPending, isMediaFailed, needsAacVariant]);
 
   // An image/video/audio element that fails to load is recorded so remounts do not repeat the 404.
   const handleMediaElementError = () => {
@@ -170,7 +182,7 @@ function MessageBubble({ message, repName, customerName, isGroup = false, onOpen
           </p>
         )}
 
-        {type === 'image' && (
+        {(type === 'image' || type === 'sticker') && (
           <div className="space-y-1.5">
             {hasMedia ? (
               <div
@@ -207,7 +219,7 @@ function MessageBubble({ message, repName, customerName, isGroup = false, onOpen
                 <span>[Image Attachment]</span>
               </div>
             )}
-            {message.message_text && message.message_text !== '[Image Attachment]' && (
+            {message.message_text && message.message_text !== '[Image Attachment]' && message.message_text !== '[Sticker]' && (
               <p className="leading-relaxed text-gray-900 break-words">{message.message_text}</p>
             )}
           </div>
@@ -242,7 +254,7 @@ function MessageBubble({ message, repName, customerName, isGroup = false, onOpen
                   <Music className="w-3.5 h-3.5 text-[#075E54]" />
                   <span>Voice / Audio Note</span>
                 </div>
-                <audio src={mediaUrl} controls className="w-full h-8" onError={handleMediaElementError} />
+                <audio src={mediaUrl} controls preload="metadata" className="w-full h-8" onError={handleMediaElementError} />
               </div>
             ) : (
               <div className="p-2.5 bg-black/5 rounded-lg flex items-center gap-2 text-gray-700">

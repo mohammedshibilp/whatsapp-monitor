@@ -264,6 +264,17 @@ class MediaService {
     });
   }
 
+  /** Short-lived signed URL for an object key that is not the attachment itself (for example an AAC variant). */
+  static async signedUrlForKey(key, { contentType, fileName }) {
+    const storage = getMediaStorageProvider();
+    if (!storage) {
+      const err = new Error('Object storage is not configured.');
+      err.code = 'MEDIA_STORAGE_MISCONFIGURED';
+      throw err;
+    }
+    return storage.signedGetUrl(key, { contentType, fileName });
+  }
+
   /** Remove the stored object for an attachment (used by salesperson purge). Returns true when an object was deleted. */
   static async deleteStoredObject(record) {
     if (!record || record.storage_provider !== 'r2' || !record.storage_key) return false;

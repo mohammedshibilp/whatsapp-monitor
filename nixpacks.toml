@@ -1,0 +1,3 @@
+# ffmpeg is required for AAC voice-note variants (WA_FFMPEG_PATH defaults to "ffmpeg").
+[phases.setup]
+nixPkgs = ["...", "ffmpeg"]

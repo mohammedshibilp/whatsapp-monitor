@@ -92,6 +92,25 @@ function getHistoryBatchSize() {
 }
 
 /**
+ * Lock window for the contact/chat gate of a pending first import (WA_INITIAL_IMPORT_LOCK_MS, 60 s .. 60 min).
+ */
+function getInitialImportLockMs() {
+  const raw = process.env.WA_INITIAL_IMPORT_LOCK_MS;
+  const parsed = parseInt(raw, 10);
+  if (raw === undefined || raw === '' || !Number.isFinite(parsed) || parsed < 60000 || parsed > 3600000) {
+    return 10 * 60 * 1000;
+  }
+  return parsed;
+}
+
+/** True when a pending selection was decided longer ago than the lock window. */
+function initialImportLockExpired(selection, now = Date.now()) {
+  const decided = Date.parse(selection?.decidedAt || '');
+  if (!Number.isFinite(decided)) return false;
+  return now - decided > getInitialImportLockMs();
+}
+
+/**
  * WA_INITIAL_CUSTOMER_LIMIT: how many most-recently-active individual customers the FIRST history import keeps.
  * Default 3; 0 disables the limit. Invalid values fall back to the default.
  */
@@ -199,6 +218,10 @@ function buildMediaDescriptor(rawMsg, messageId) {
     mediaPayload = messageContent.videoMessage;
     ext = '.mp4';
     defaultName = `video_${messageId}.mp4`;
+  } else if (messageContent.stickerMessage) {
+    mediaPayload = messageContent.stickerMessage;
+    ext = '.webp';
+    defaultName = `sticker_${messageId}.webp`;
   }
 
   if (!mediaPayload) return null;
@@ -1518,6 +1541,10 @@ class MessageHandler {
         mediaPayload = messageContent.videoMessage;
         ext = '.mp4';
         defaultName = `video_${messageId}.mp4`;
+      } else if (messageContent.stickerMessage) {
+        mediaPayload = messageContent.stickerMessage;
+        ext = '.webp';
+        defaultName = `sticker_${messageId}.webp`;
       }
       if (!mediaPayload) return { mediaId: null, pendingMediaDownload: null };
       try {
@@ -2409,6 +2436,8 @@ class MessageHandler {
     mediaRecoveryInFlight.add(salespersonId);
     try {
       this._ensureQueuesConfigured();
+      // Failed (non-expired) jobs are re-queued on each recovery pass; uploads are idempotent per media id
+      await MediaDownloadJobModel.requeueFailedForSalesperson(salespersonId, { limit: 250 }).catch(() => 0);
       let dbError = false;
       const pendingRows = await MediaDownloadJobModel.listRecoverableForSalesperson(salespersonId, {
         accountEpoch: context.accountEpoch ? Number(context.accountEpoch) : null,
@@ -2517,16 +2546,85 @@ class MessageHandler {
   static async _initialImportPending(salespersonId) {
     if (getInitialCustomerLimit() <= 0 || !salespersonId) return false;
     const selection = await WhatsAppSessionModel.getInitialCustomerSelection(salespersonId);
-    if (selection) return selection.status === 'pending';
-    // Not decided yet: a salesperson with no individual customers is a first connection, so lock now,
-    // before the first history chunk arrives. Existing salespersons are never locked.
-    return !(await CustomerModel.hasIndividualCustomers(salespersonId));
+    // A pending import that never reached 'completed' (partial history, or an already-paired account after a restart)
+    // releases the contact/chat gate once the lock window has passed. This is evaluated on every read, so it needs no
+    // timer and survives restarts. The history cap keeps applying to any late history (see _applyInitialCustomerLimit).
+    if (selection) return selection.status === 'pending' && !initialImportLockExpired(selection);
+    // No selection row: the decision is made before the socket starts (ensureInitialSelectionDecided). Without a
+    // stored decision time the gate must not stay closed indefinitely, so it is not applied here.
+    return false;
+  }
+
+  /**
+   * Applies a saved contact name to a customer that already exists, without waiting for a message from them.
+   * Matches by WhatsApp id or LID first, then by phone number. Never creates a row and never invents a name.
+   * @returns {Promise<Object|null>} the updated customer, or null
+   */
+  static async applyContactNameToExisting(salespersonId, { jid, lidJid = null, cleanPhone = null, displayName }) {
+    if (!salespersonId || !displayName) return null;
+    let updated = null;
+    let row = await CustomerModel.findBySalespersonAndWhatsAppId(salespersonId, jid).catch(() => null);
+    if (!row && lidJid) row = await CustomerModel.findBySalespersonAndWhatsAppId(salespersonId, lidJid).catch(() => null);
+    if (row) {
+      updated = await CustomerModel.applyDisplayName(salespersonId, row.id, displayName, 'contact', cleanPhone).catch(() => null);
+    } else if (cleanPhone) {
+      updated = await CustomerModel.updateDisplayNameByPhone(salespersonId, cleanPhone, displayName).catch(() => null);
+    }
+    if (updated) {
+      messageEvents.emit('customer:updated', {
+        type: 'customer_updated',
+        salespersonId,
+        customerId: updated.id,
+        data: updated,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    return updated;
   }
 
   /**
    * Import gate state. While the first-connection import is pending, only selectedJids may create customer rows.
    * Reads the selection once per handler call (not per chat/contact).
    */
+  /**
+   * Keep saved contact names from contact events in the session hint cache (read by the live message path).
+   * Never stores a missing name or one that is only a phone number / JID.
+   * @returns {number} entries stored
+   */
+  static rememberContactHints(salespersonId, contacts = []) {
+    if (!salespersonId || !Array.isArray(contacts)) return 0;
+    const sessionState = getSessionState(salespersonId);
+    let stored = 0;
+    for (const c of contacts) {
+      if (!c || typeof c.id !== 'string' || c.id === 'status@broadcast' || c.id.endsWith('@broadcast')) continue;
+      const jid = c.id;
+      const isGroup = jid.endsWith('@g.us');
+      const isLid = jid.endsWith('@lid');
+      let cleanPhone = null;
+      if (!isGroup) {
+        if (c.phoneNumber) cleanPhone = extractCleanPhone(c.phoneNumber);
+        else if (!isLid) cleanPhone = extractCleanPhone(jid);
+      }
+      const rawName = c.name || c.verifiedName || c.notify || null;
+      const displayName = CustomerModel.sanitizeDisplayName(rawName, cleanPhone, jid);
+      if (!displayName) continue;
+      const existing = sessionState.contactsByJid.get(jid);
+      const entry = {
+        jid,
+        isGroup,
+        isLid,
+        cleanPhone: cleanPhone || existing?.cleanPhone || null,
+        lidJid: isLid ? jid : (c.lid || existing?.lidJid || null),
+        pnJid: c.phoneNumber || (!isLid && !isGroup ? jid : existing?.pnJid || null),
+        displayName,
+      };
+      boundedMapSet(sessionState.contactsByJid, jid, entry);
+      if (entry.lidJid && entry.lidJid !== jid) boundedMapSet(sessionState.contactsByJid, entry.lidJid, entry);
+      stored++;
+    }
+    return stored;
+  }
+
   static async _initialImportState(salespersonId) {
     const locked = await this._initialImportPending(salespersonId);
     if (!locked) return { locked: false, selected: new Set() };
@@ -4022,6 +4120,8 @@ class MessageHandler {
   static async handleContactsUpsert(context, contacts) {
     if (!Array.isArray(contacts)) return;
     const { salespersonId } = context;
+    // Names are cached even when the import gate skips creating a row, so later messages show the saved name
+    this.rememberContactHints(salespersonId, contacts);
     const importState = await this._initialImportState(salespersonId);
     const importLocked = importState.locked;
 
@@ -4069,7 +4169,11 @@ class MessageHandler {
 
           // Initial import in progress: contact metadata may fill existing customers only, never create rows
           // selectedJids (the capped first-connection customers) may create rows; everyone else may not
-          if (importLocked && !importState.selected.has(jid) && !identity?.row) continue;
+          if (importLocked && !importState.selected.has(jid) && !identity?.row) {
+            // Gate: no new row, but a saved name still reaches an existing customer right away
+            await this.applyContactNameToExisting(salespersonId, { jid, lidJid, cleanPhone, displayName });
+            continue;
+          }
 
           const customer = await CustomerModel.upsert({
             salespersonId,
@@ -4228,5 +4332,10 @@ MessageHandler._messageEvents = messageEvents;
 // Pure helpers exposed for focused unit tests (no I/O)
 MessageHandler.unwrapMessageContent = unwrapMessageContent;
 MessageHandler.liveMessagePayload = liveMessagePayload;
+
+// Test accessors (pure helpers; no behaviour of their own)
+MessageHandler.buildMediaDescriptor = buildMediaDescriptor;
+MessageHandler.sessionContactHint = (salespersonId, jid) => getSessionState(salespersonId).contactsByJid.get(jid) || null;
+MessageHandler.initialImportLockExpired = initialImportLockExpired;
 
 module.exports = MessageHandler;

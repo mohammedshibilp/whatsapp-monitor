@@ -271,11 +271,12 @@ export const mediaAPI = {
     }
     return res.data;
   },
-  getUrl: (mediaId, ticket = null) => {
-    if (ticket) {
-      return `${API_BASE_URL}/media/${mediaId}?ticket=${encodeURIComponent(ticket)}`;
-    }
-    return `${API_BASE_URL}/media/${mediaId}`;
+  // variant 'aac' asks for the browser-compatible voice-note copy (the original is never changed)
+  getUrl: (mediaId, ticket = null, variant = null) => {
+    const params = [];
+    if (ticket) params.push(`ticket=${encodeURIComponent(ticket)}`);
+    if (variant) params.push(`variant=${encodeURIComponent(variant)}`);
+    return `${API_BASE_URL}/media/${mediaId}${params.length ? `?${params.join('&')}` : ''}`;
   },
   download: async (mediaId) => {
     apiMetrics.totalRequests++;

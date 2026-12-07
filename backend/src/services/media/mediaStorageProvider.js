@@ -8,7 +8,7 @@
  * the request is authorized. Credentials are read from configuration only and never logged.
  * A misconfigured R2 provider throws; it never falls back to unlimited local storage.
  */
-const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const config = require('../../config/env');
 
@@ -38,6 +38,41 @@ class R2MediaStorage {
 
   async deleteObject(key) {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  /** True when the object exists. Only a 404/NotFound answer means "absent"; other errors are thrown. */
+  async headObject(key) {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return true;
+    } catch (err) {
+      const status = err?.$metadata?.httpStatusCode;
+      if (err?.name === 'NotFound' || err?.name === 'NoSuchKey' || status === 404) return false;
+      throw err;
+    }
+  }
+
+  /** Reads a whole object into memory, refusing anything larger than maxBytes (checked before and after the read). */
+  async getObjectBuffer(key, maxBytes) {
+    const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+    if (Number(res.ContentLength || 0) > maxBytes) {
+      if (res.Body?.destroy) res.Body.destroy();
+      const err = new Error('Object exceeds the permitted size.');
+      err.code = 'OBJECT_TOO_LARGE';
+      throw err;
+    }
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of res.Body) {
+      total += chunk.length;
+      if (total > maxBytes) {
+        const err = new Error('Object exceeds the permitted size.');
+        err.code = 'OBJECT_TOO_LARGE';
+        throw err;
+      }
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, total);
   }
 
   /** Short-lived signed GET URL. Range requests go straight to R2 and are honoured by the object store. */
