@@ -79,22 +79,30 @@ async function runTests() {
     );
     assert('POST /api/auth/login with invalid password returns 401', badLoginRes.status === 401);
 
-    // 4. Login successful with seeded credentials
-    const goodLoginRes = await makeRequest(
-      server,
-      { path: '/api/auth/login', method: 'POST' },
-      { username: config.adminSeed.username, password: config.adminSeed.password }
-    );
-    assert('POST /api/auth/login with valid credentials returns 200', goodLoginRes.status === 200);
-    assert('Login response returns JWT token', typeof goodLoginRes.body?.token === 'string');
-    assert('Login response returns user info without password hash', goodLoginRes.body?.user && !goodLoginRes.body?.user.password_hash);
-
-    const token = goodLoginRes.body?.token;
+    // 4. Login with a linked administrator's Supabase password (TEST_ADMIN_USERNAME / TEST_ADMIN_PASSWORD).
+    // Passwords live in Supabase Auth, so this step needs a real linked account and is skipped without one.
+    const testUsername = process.env.TEST_ADMIN_USERNAME || '';
+    const testPassword = process.env.TEST_ADMIN_PASSWORD || '';
+    let token = null;
+    if (testUsername && testPassword) {
+      const goodLoginRes = await makeRequest(
+        server,
+        { path: '/api/auth/login', method: 'POST' },
+        { username: testUsername, password: testPassword }
+      );
+      assert('POST /api/auth/login with valid credentials returns 200', goodLoginRes.status === 200);
+      assert('Login response returns an access token', typeof goodLoginRes.body?.token === 'string');
+      assert('Login response returns user info without password hash', goodLoginRes.body?.user && !goodLoginRes.body?.user.password_hash);
+      token = goodLoginRes.body?.token;
+    } else {
+      console.log('  [SKIP] POST /api/auth/login with valid credentials (set TEST_ADMIN_USERNAME and TEST_ADMIN_PASSWORD)');
+    }
 
     // 5. Protected route without token
     const noTokenRes = await makeRequest(server, { path: '/api/auth/me', method: 'GET' });
     assert('GET /api/auth/me without token returns 401', noTokenRes.status === 401);
 
+    if (token) {
     // 6. Protected route with valid token
     const authMeRes = await makeRequest(
       server,
@@ -133,6 +141,8 @@ async function runTests() {
       }
     );
     assert('POST /api/auth/logout returns 200', logoutRes.status === 200);
+
+    }
 
   } catch (err) {
     console.error('Test execution error:', err);

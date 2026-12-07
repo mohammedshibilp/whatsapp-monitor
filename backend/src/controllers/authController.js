@@ -1,74 +1,53 @@
-const jwt = require('jsonwebtoken');
-const config = require('../config/env');
 const AdminUserModel = require('../models/adminUserModel');
 const { closeAllForUser } = require('../services/sseStreamRegistry');
+const { signInWithPassword } = require('../services/auth/supabaseAuth');
+
+const INVALID_CREDENTIALS = 'Invalid username or password.';
 
 /**
- * Handle Admin Login
+ * Login: username -> explicitly linked Supabase Auth account (admin_users.auth_user_id) -> password check in Supabase.
+ * Every refusal (unknown, inactive, unlinked, not an administrator, wrong password, UUID mismatch) returns the same
+ * response, so the endpoint does not reveal which accounts exist. Passwords and tokens are never logged.
  * POST /api/auth/login
  */
 async function login(req, res, next) {
   try {
     const { username, password } = req.body;
 
-    // Retrieve admin record from database
     const admin = await AdminUserModel.findByUsername(username);
-
-    // Prevent user enumeration attacks: use constant-time response logic
-    if (!admin) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid username or password.',
-      });
+    if (!admin || !admin.is_active || admin.role !== 'admin' || !admin.auth_user_id || !admin.email) {
+      return res.status(401).json({ success: false, message: INVALID_CREDENTIALS });
     }
 
-    if (!admin.is_active) {
-      return res.status(403).json({
-        success: false,
-        message: 'This account has been deactivated.',
-      });
+    let result;
+    try {
+      result = await signInWithPassword({ email: admin.email, password });
+    } catch (err) {
+      if (err.code === 'SUPABASE_NOT_CONFIGURED') {
+        return res.status(503).json({ success: false, code: 'AUTH_NOT_CONFIGURED', message: 'Authentication is not configured on the server.' });
+      }
+      return res.status(503).json({ success: false, message: 'Sign-in is temporarily unavailable. Please try again.' });
+    }
+    if (!result.ok) {
+      return res.status(401).json({ success: false, message: INVALID_CREDENTIALS });
     }
 
-    // Verify bcrypt password hash
-    const isMatch = await AdminUserModel.verifyPassword(password, admin.password_hash);
-    if (!isMatch) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid username or password.',
-      });
+    // The Supabase account that accepted the password must be the one linked to this administrator row
+    if (result.user.id !== admin.auth_user_id) {
+      return res.status(401).json({ success: false, message: INVALID_CREDENTIALS });
     }
 
-    // Enforce that only authorized admin role can log in
-    if (admin.role !== 'admin') {
-      return res.status(403).json({
-        success: false,
-        message: 'Access restricted to system administrators.',
-      });
-    }
-
-    // Update last login timestamp in database
     await AdminUserModel.updateLastLogin(admin.id);
-
-    // Generate JWT token
-    const tokenPayload = {
-      id: admin.id,
-      username: admin.username,
-      role: admin.role,
-      sv: Number(admin.session_version || 1), // revocation: token is valid only while this matches the stored version
-    };
-
-    const token = jwt.sign(tokenPayload, config.jwt.secret, {
-      expiresIn: config.jwt.expiresIn,
-    });
 
     return res.status(200).json({
       success: true,
       message: 'Login successful.',
-      token,
+      token: result.session.accessToken,
+      refreshToken: result.session.refreshToken,
+      expiresAt: result.session.expiresAt,
       user: {
         id: admin.id,
         username: admin.username,
-        email: admin.email,
         fullName: admin.full_name,
         role: admin.role,
         lastLogin: new Date().toISOString(),
@@ -78,6 +57,11 @@ async function login(req, res, next) {
     next(error);
   }
 }
+
+/**
+ * Password reset and token refresh run in Supabase Auth (browser SDK). This API verifies access tokens and checks
+ * administrator authorization (see authMiddleware).
+ */
 
 /**
  * Get current authenticated admin user profile
@@ -96,14 +80,14 @@ async function getMe(req, res, next) {
 }
 
 /**
- * Admin Logout
+ * Admin Logout (server-side revocation)
  * POST /api/auth/logout
  */
 async function logout(req, res, next) {
   try {
-    // Server-side revocation: bumping the version invalidates this token and every ticket issued from it
+    // Revokes Supabase access tokens issued before now, media/stream tickets (session_version) and open live streams.
     if (req.user?.id) {
-      await AdminUserModel.bumpSessionVersion(req.user.id);
+      await AdminUserModel.revokeSessions(req.user.id);
       closeAllForUser(req.user.id);
     }
     return res.status(200).json({
@@ -115,71 +99,8 @@ async function logout(req, res, next) {
   }
 }
 
-/**
- * Change Authenticated Admin Password
- * POST /api/auth/change-password
- */
-async function changePassword(req, res, next) {
-  try {
-    const { currentPassword, newPassword } = req.body;
-
-    if (!currentPassword || typeof currentPassword !== 'string') {
-      return res.status(400).json({
-        success: false,
-        message: 'Current password is required.',
-      });
-    }
-
-    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 10) {
-      return res.status(400).json({
-        success: false,
-        message: 'New password must be at least 10 characters long.',
-      });
-    }
-
-    if (currentPassword === newPassword) {
-      return res.status(400).json({
-        success: false,
-        message: 'New password must be different from your current password.',
-      });
-    }
-
-    const admin = await AdminUserModel.findByIdWithPassword(req.user.id);
-    if (!admin) {
-      return res.status(404).json({
-        success: false,
-        message: 'Admin account not found.',
-      });
-    }
-
-    const isMatch = await AdminUserModel.verifyPassword(currentPassword, admin.password_hash);
-    if (!isMatch) {
-      return res.status(401).json({
-        success: false,
-        message: 'Current password is incorrect.',
-      });
-    }
-
-    const newHash = await AdminUserModel.hashPassword(newPassword, 12);
-    await AdminUserModel.updatePassword(admin.id, newHash);
-    // Revoke every existing session: tokens, media/stream tickets and open live streams for this admin
-    await AdminUserModel.bumpSessionVersion(admin.id);
-    closeAllForUser(admin.id);
-
-    return res.status(200).json({
-      success: true,
-      message: 'Administrator password updated. Please sign in again.',
-      reauthenticate: true,
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
 module.exports = {
   login,
   getMe,
   logout,
-  changePassword,
 };
-

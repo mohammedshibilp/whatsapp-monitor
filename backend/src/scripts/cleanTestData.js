@@ -46,8 +46,7 @@ async function cleanTestData() {
     const adminRes = await client.query('SELECT id, username, email FROM admin_users LIMIT 1;');
     if (adminRes.rows.length === 0) {
       console.log('[Database Notice] admin_users table was empty; seeding default admin...');
-      const bcrypt = require('bcryptjs');
-      const hash = await bcrypt.hash(config.adminSeed.password, 10);
+      const hash = 'supabase-auth-only'; // no usable password; link auth_user_id via backend/sql/link_admin_auth_user.sql
       await client.query(`
         INSERT INTO admin_users (username, password_hash, email, full_name, role, is_active)
         VALUES ($1, $2, $3, $4, 'admin', true);

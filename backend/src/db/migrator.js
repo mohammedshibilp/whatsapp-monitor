@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 const config = require('../config/env');
 
@@ -191,9 +190,11 @@ class Migrator {
         return { seeded: false, count: adminCount };
       }
 
-      const { username, password, email, fullName } = config.adminSeed;
-      console.log(`[Migrator] Seeding authorized admin user "${username}"...`);
-      const passwordHash = await bcrypt.hash(password, 10);
+      const { username, email, fullName } = config.adminSeed;
+      console.log(`[Migrator] Seeding administrator row "${username}" (not linked to Supabase Auth yet)...`);
+      // Login is Supabase Auth. This row has no usable password: bcrypt.compare never matches the marker.
+      // Link it afterwards with backend/sql/link_admin_auth_user.sql.
+      const passwordHash = 'supabase-auth-only';
 
       const insertSql = `
         INSERT INTO admin_users (username, password_hash, email, full_name, role, is_active)
@@ -204,7 +205,7 @@ class Migrator {
 
       const res = await client.query(insertSql, [username, passwordHash, email, fullName]);
       if (res.rows.length > 0) {
-        console.log(`[Migrator] Successfully seeded authorized admin user: ${res.rows[0].username} (ID: ${res.rows[0].id})`);
+        console.log(`[Migrator] Seeded administrator row: ${res.rows[0].username} (ID: ${res.rows[0].id}). Link auth_user_id before first sign-in.`);
       }
       return { seeded: true, count: 1 };
     } catch (err) {

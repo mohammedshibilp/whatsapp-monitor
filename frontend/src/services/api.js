@@ -16,6 +16,16 @@ const api = axios.create({
   timeout: 20000,
 });
 
+// Supabase access token for the current session. AuthContext keeps it in sync with the Supabase client
+// (sign-in, token refresh, sign-out). It is held in memory only, never in localStorage.
+let accessToken = null;
+export function setApiAccessToken(token) {
+  accessToken = token || null;
+}
+export function hasApiAccessToken() {
+  return Boolean(accessToken);
+}
+
 // In-flight GET request deduplication map (only shares un-aborted GET calls for current session)
 const inFlightGets = new Map();
 const mediaTicketCache = new Map(); // mediaId -> { ticket, expiresAt }
@@ -66,7 +76,7 @@ export function clearPrivateClientCaches() {
 }
 
 function buildGetKey(url, params) {
-  const token = localStorage.getItem('wm_auth_token') || '';
+  const token = accessToken || '';
   const tokenTag = token ? token.slice(-10) : 'anon';
   const paramStr = params ? JSON.stringify(Object.entries(params).sort()) : '';
   return `${url}?${paramStr}::${tokenTag}`;
@@ -103,9 +113,8 @@ function dedupGet(url, config = {}) {
 // Request interceptor to attach JWT token to all outgoing requests
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('wm_auth_token');
-    if (token) {
-      config.headers['Authorization'] = `Bearer ${token}`;
+    if (accessToken) {
+      config.headers['Authorization'] = `Bearer ${accessToken}`;
     }
     // Known-missing salesperson: fail locally as a cancellation (callers already treat it as silent)
     const spId = salespersonIdFromUrl(config.url);
@@ -134,7 +143,7 @@ api.interceptors.response.use(
     }
     if (error.response && error.response.status === 401) {
       clearPrivateClientCaches();
-      localStorage.removeItem('wm_auth_token');
+      accessToken = null;
       localStorage.removeItem('wm_user_data');
       window.dispatchEvent(new CustomEvent('wm:auth-unauthorized'));
       if (window.location.pathname !== '/login') {
@@ -145,10 +154,12 @@ api.interceptors.response.use(
   }
 );
 
+// Username sign-in is POST /auth/login (the API resolves the linked Supabase account). Password reset and token
+// refresh are Supabase Auth (see services/supabaseClient.js). The API confirms the administrator profile and
+// revokes sessions on logout.
 export const authAPI = {
-  login: async (credentials) => {
-    apiMetrics.totalRequests++;
-    const res = await api.post('/auth/login', credentials);
+  login: async (username, password) => {
+    const res = await api.post('/auth/login', { username, password });
     return res.data;
   },
   getMe: async () => dedupGet('/auth/me'),
@@ -160,14 +171,9 @@ export const authAPI = {
     } catch {
       // Silently catch network failures during logout
     } finally {
-      localStorage.removeItem('wm_auth_token');
+      accessToken = null;
       localStorage.removeItem('wm_user_data');
     }
-  },
-  changePassword: async ({ currentPassword, newPassword }) => {
-    apiMetrics.totalRequests++;
-    const res = await api.post('/auth/change-password', { currentPassword, newPassword });
-    return res.data;
   },
 };
 

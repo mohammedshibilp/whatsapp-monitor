@@ -122,8 +122,16 @@ const dbTls = resolveDbTls(process.env, (process.env.NODE_ENV || 'development') 
 const IS_PRODUCTION = (process.env.NODE_ENV || 'development') === 'production';
 const DEV_JWT_SECRET = 'dev_jwt_secret_whatsapp_monitor_phase1';
 const DEV_SESSION_KEY = 'whatsapp_monitor_aes_256_gcm_session_key_secret_2025';
-const DEV_ADMIN_PASSWORD = 'Admin@WhatsApp2025!';
 const MIN_SECRET_LENGTH = 32;
+
+// Supabase Auth issues the admin access tokens; this project only needs the public project URL to verify them.
+// SUPABASE_JWT_SECRET is optional and only for legacy projects that still sign with an HS256 secret.
+// The backend uses the PUBLISHABLE key only (password sign-in and public key checks). Never a service-role key.
+const supabaseConfig = {
+  url: String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, ''),
+  publishableKey: String(process.env.SUPABASE_PUBLISHABLE_KEY || '').trim(),
+  jwtSecret: String(process.env.SUPABASE_JWT_SECRET || '').trim(),
+};
 
 const VALID_HISTORY_SYNC_MODES = ['recent', 'compatibility'];
 
@@ -310,9 +318,10 @@ const config = {
     url: process.env.DATABASE_URL || null,
     urlWithoutSslParams: stripSslParams(process.env.DATABASE_URL || null),
   },
+  supabase: supabaseConfig,
+  // Row label and contact for the first administrator on an empty database. Login is Supabase Auth, not this row.
   adminSeed: {
     username: process.env.ADMIN_USERNAME || 'admin',
-    password: process.env.ADMIN_PASSWORD || (IS_PRODUCTION ? '' : DEV_ADMIN_PASSWORD),
     email: process.env.ADMIN_EMAIL || 'admin@whatsappmonitor.local',
     fullName: process.env.ADMIN_FULL_NAME || 'Super Admin',
   },
@@ -342,10 +351,14 @@ const config = {
       issues.push('SESSION_ENCRYPTION_KEY is default or shorter than 32 characters. Set a unique secure key.');
     }
 
-    if (!config.adminSeed.password) {
-      issues.push('ADMIN_PASSWORD is missing. Set an initial admin password before production use.');
-    } else if (config.adminSeed.password === DEV_ADMIN_PASSWORD) {
-      issues.push('ADMIN_PASSWORD is the built-in default. Change it before production use.');
+    if (!/^https:\/\/[^/\s]+$/.test(config.supabase.url)) {
+      issues.push('SUPABASE_URL is missing or invalid. Set the https://<project-ref>.supabase.co project URL.');
+    }
+    if (!config.supabase.publishableKey) {
+      issues.push('SUPABASE_PUBLISHABLE_KEY is missing. Set the project publishable key (used by POST /api/auth/login).');
+    }
+    if (config.supabase.jwtSecret && config.supabase.jwtSecret.length < MIN_SECRET_LENGTH) {
+      issues.push('SUPABASE_JWT_SECRET is shorter than 32 characters.');
     }
 
     if (!parsedDbUrl?.password && !process.env.DB_PASSWORD) {

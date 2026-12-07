@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { Shield, User, KeyRound, CheckCircle2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { authAPI } from '../services/api';
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, changePassword } = useAuth();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -31,15 +30,15 @@ export default function SettingsPage() {
 
     try {
       setSaving(true);
-      const res = await authAPI.changePassword({ currentPassword, newPassword });
-      setFeedback({ type: 'success', message: res.message || 'Password updated successfully.' });
+      const message = await changePassword(currentPassword, newPassword);
+      setFeedback({ type: 'success', message });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err) {
       setFeedback({
         type: 'error',
-        message: err.response?.data?.message || 'Failed to update administrator password.',
+        message: err.message || 'Failed to update administrator password.',
       });
     } finally {
       setSaving(false);

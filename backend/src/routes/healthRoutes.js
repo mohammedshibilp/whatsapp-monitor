@@ -3,7 +3,7 @@ const db = require('../config/db');
 const config = require('../config/env');
 const ConnectionManager = require('../services/whatsapp/ConnectionManager');
 const Migrator = require('../db/migrator');
-const { authenticateToken } = require('../middleware/authMiddleware');
+const { authenticateToken, resolveAdminFromAccessToken } = require('../middleware/authMiddleware');
 const perfLogger = require('../utils/perfLogger');
 
 const router = express.Router();
@@ -142,13 +142,13 @@ async function cachedDbPing() {
   return publicPingCache.inflight;
 }
 
-function hasValidAdminToken(req) {
+async function hasValidAdminToken(req) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return false;
   try {
-    const decoded = require('jsonwebtoken').verify(token, require('../config/env').jwt.secret);
-    return Boolean(decoded && decoded.role === 'admin');
+    const result = await resolveAdminFromAccessToken(token);
+    return result.ok === true;
   } catch {
     return false;
   }
@@ -159,7 +159,7 @@ router.get('/health', async (req, res) => {
   const reqStart = Date.now();
   // D-18: cache bypass (fresh=1) is admin-only so anonymous callers cannot force DB pings
   const wantsFresh = req.query.fresh === '1' || req.query.fresh === 'true';
-  const forceFresh = wantsFresh && hasValidAdminToken(req);
+  const forceFresh = wantsFresh && (await hasValidAdminToken(req));
 
   const pingRes = forceFresh ? await db.ping() : await cachedDbPing();
   if (forceFresh) healthMetrics.dbQueriesExecuted += 1;

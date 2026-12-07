@@ -6,7 +6,6 @@ if (typeof dns.setDefaultResultOrder === 'function') {
 
 const { Pool } = require('pg');
 const config = require('./env');
-const bcrypt = require('bcryptjs');
 const perfLogger = require('../utils/perfLogger');
 
 let pool = null;
@@ -91,11 +90,10 @@ const mockStore = {
 
 async function initMockStore() {
   if (mockStore.initialized) return;
-  const hash = await bcrypt.hash(config.adminSeed.password, 10);
   mockStore.adminUsers.push({
     id: 1,
     username: config.adminSeed.username,
-    password_hash: hash,
+    password_hash: 'supabase-auth-only',
     email: config.adminSeed.email,
     full_name: config.adminSeed.fullName,
     role: 'admin',

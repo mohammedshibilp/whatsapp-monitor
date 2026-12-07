@@ -1,4 +1,4 @@
-import { whatsappAPI } from './api';
+import { whatsappAPI, hasApiAccessToken } from './api';
 
 const MAX_SEEN_EVENT_IDS = 2000;
 const BASE_BACKOFF_MS = 1000;
@@ -35,7 +35,7 @@ class SharedSSEManager {
     };
 
     this._onOnline = () => {
-      if (this.listeners.size > 0 && localStorage.getItem('wm_auth_token')) {
+      if (this.listeners.size > 0 && hasApiAccessToken()) {
         this.reconnectAttempts = 0;
         this._emitReconcile('online');
         this.connect({ force: true });
@@ -49,7 +49,7 @@ class SharedSSEManager {
 
     this._onVisibilityChange = () => {
       if (typeof document === 'undefined') return;
-      if (document.visibilityState !== 'visible' || !localStorage.getItem('wm_auth_token')) return;
+      if (document.visibilityState !== 'visible' || !hasApiAccessToken()) return;
       // Healthy stream: nothing to recover, so no reconnect and no refetch storm
       if (this.status === 'connected') return;
       this.reconnectAttempts = 0;
@@ -160,7 +160,7 @@ class SharedSSEManager {
       this._setStatus('offline');
       return;
     }
-    if (!localStorage.getItem('wm_auth_token')) {
+    if (!hasApiAccessToken()) {
       this._setStatus('unauthorized');
       return;
     }
@@ -179,7 +179,7 @@ class SharedSSEManager {
   }
 
   async connect({ force = false } = {}) {
-    if (!localStorage.getItem('wm_auth_token')) {
+    if (!hasApiAccessToken()) {
       this._setStatus('unauthorized');
       return;
     }
@@ -226,7 +226,7 @@ class SharedSSEManager {
         return;
       }
 
-      if (!ticket || !localStorage.getItem('wm_auth_token')) {
+      if (!ticket || !hasApiAccessToken()) {
         return;
       }
 
@@ -295,7 +295,7 @@ class SharedSSEManager {
 
   subscribe(listener) {
     this.listeners.add(listener);
-    if (localStorage.getItem('wm_auth_token') && !this.eventSource && !this.connectPromise) {
+    if (hasApiAccessToken() && !this.eventSource && !this.connectPromise) {
       this.connect();
     }
     return () => {
