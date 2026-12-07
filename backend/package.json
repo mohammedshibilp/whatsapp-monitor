@@ -1,0 +1,65 @@
+{
+  "name": "whatsapp-monitor-backend",
+  "version": "1.0.0",
+  "description": "WhatsApp Monitor - Backend API Service (Phase 1)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "migrate": "node src/scripts/migrate.js",
+    "seed": "node src/scripts/seed.js",
+    "admin:reset": "node src/scripts/resetAdminPassword.js",
+    "clean:data": "node src/scripts/cleanTestData.js",
+    "test": "node scripts/testing/runApprovedDb.js",
+    "test:phase7b": "node tests/phase4_postgres_integration.test.js && node tests/phase7b_recovery_integration.test.js && node tests/phase7b_auth_durability_integration.test.js",
+    "test:phase8": "node tests/phase8_correctness_and_migration.test.js",
+    "test:auth": "node tests/auth.test.js",
+    "test:salespersons": "node tests/salespersons.test.js",
+    "test:persistence": "node tests/persistence.test.js",
+    "test:whatsapp": "node tests/whatsapp.test.js",
+    "test:baileys": "node tests/baileys.test.js",
+    "test:messages": "node tests/messages.test.js",
+    "test:chat": "node tests/chatViewer.test.js",
+    "test:reliability": "node tests/reliability.test.js",
+    "test:audit": "node tests/productionAudit.test.js",
+    "test:pilot": "node tests/pilotVerification.test.js",
+    "test:clean": "node tests/cleanDataAudit.test.js",
+    "test:phase11": "node tests/phase11_identity_and_realtime.test.js",
+    "test:phase12": "node tests/phase12_fast_qr_and_sync.test.js",
+    "test:phase13": "node tests/phase13_pwa_and_responsive.test.js",
+    "test:phase14": "node tests/phase14_atomic_live_persistence.test.js && node tests/phase14_append_recovery.test.js && node tests/phase14_connection_recovery.test.js",
+    "test:approved": "node scripts/testing/runApprovedDb.js"
+  },
+  "keywords": [
+    "whatsapp-monitor",
+    "express",
+    "postgresql",
+    "jwt",
+    "security"
+  ],
+  "author": "WhatsApp Monitor Team",
+  "license": "ISC",
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1185.0",
+    "@aws-sdk/s3-request-presigner": "^3.1185.0",
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.2.0",
+    "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "pg": "^8.11.5",
+    "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.0"
+  },
+  "overrides": {
+    "@whiskeysockets/baileys": {
+      "ws": "8.23.0"
+    }
+  }
+}

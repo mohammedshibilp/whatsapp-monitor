@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#F0F2F5] text-gray-900;
+  }
+}
+
+/* Custom scrollbar for WhatsApp style */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+
+/*
+ * Mobile/tablet conversation workspace (below the lg breakpoint only; desktop is untouched).
+ * The app fills the visible viewport and only the customer list and message area scroll.
+ * 100vh is the fallback for older iOS; 100dvh tracks Safari's toolbar expanding/collapsing.
+ */
+@media (max-width: 1023px) {
+  html.app-workspace-lock,
+  html.app-workspace-lock body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .app-workspace {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-workspace-main {
+    min-height: 0;
+    padding: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    overflow: hidden;
+  }
+}
